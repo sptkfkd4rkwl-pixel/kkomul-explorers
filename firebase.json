@@ -1,0 +1,17 @@
+{
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "꼬물탐험대",
+        "supportEmail": "eunchae.vv@gmail.com",
+        "authorizedRedirectUris": [
+          "https://kkomul-explorers-app.firebaseapp.com/__/auth/handler"
+        ]
+      }
+    }
+  }
+}

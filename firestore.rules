@@ -1,0 +1,188 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: classes
+// Document ID: auto-generated
+// Fields:
+//   - name: string (required, 1..100 chars) - Class display name
+//   - owner: string (required, valid email, <= 254 chars, immutable) - Teacher email
+//   - ownerUid: string (required, 1..128 chars, immutable) - Teacher Firebase Auth UID
+//   - createdAt: string (required, ISO 8601 date string, <= 40 chars, immutable)
+//
+// Collection: kids
+// Document ID: auto-generated
+// Fields:
+//   - name: string (required, 1..50 chars) - Child's name
+//   - classId: string (required, 1..128 chars) - Parent class document ID
+//   - icon: string (required, 1..20 chars) - Avatar emoji/icon
+//   - createdAt: string (required, ISO 8601 date string, <= 40 chars, immutable)
+//
+// Collection: records
+// Document ID: auto-generated
+// Fields:
+//   - kidId: string (required, 1..128 chars, immutable) - Child document ID
+//   - classId: string (required, 1..128 chars, immutable) - Class document ID
+//   - name: string (required, 0..100 chars) - Observed organism name
+//   - emoji: string (required, 0..20 chars) - Organism emoji
+//   - photo: string (required, 0..500000 chars) - Base64 data URL or empty string
+//   - title: string (required, 1..150 chars) - Observation title
+//   - ai: string (required, 0..100 chars) - AI suggestion label or empty string
+//   - date: string (required, 1..20 chars) - YYYY-MM-DD date string
+//   - note: string (required, 0..5000 chars) - Observation note
+//   - created: string (required, ISO 8601 date string, <= 40 chars, immutable)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if user is the owner of the referenced class
+    function isClassOwner(classId) {
+      return isAuthenticated() &&
+             classId is string &&
+             classId.size() > 0 &&
+             classId.size() <= 128 &&
+             exists(/databases/$(database)/documents/classes/$(classId)) &&
+             get(/databases/$(database)/documents/classes/$(classId)).data.ownerUid == request.auth.uid;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate string length within [minLen, maxLen]
+    function validString(val, minLen, maxLen) {
+      return val is string &&
+             val.size() >= minLen &&
+             val.size() <= maxLen;
+    }
+
+    // Validate email format
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() <= 254 &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate ISO 8601 date string format (YYYY-MM-DDTHH:MM:SS)
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+             dateStr.size() <= 40 &&
+             dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidClass(data) {
+      let allowed = ['name', 'owner', 'ownerUid', 'createdAt'];
+      return hasOnlyAllowedFields(allowed) &&
+             hasRequiredFields(allowed) &&
+             validString(data.name, 1, 100) &&
+             isValidEmail(data.owner) &&
+             validString(data.ownerUid, 1, 128) &&
+             isValidDateString(data.createdAt);
+    }
+
+    function isValidKid(data) {
+      let allowed = ['name', 'classId', 'icon', 'createdAt'];
+      return hasOnlyAllowedFields(allowed) &&
+             hasRequiredFields(allowed) &&
+             validString(data.name, 1, 50) &&
+             validString(data.classId, 1, 128) &&
+             validString(data.icon, 1, 20) &&
+             isValidDateString(data.createdAt);
+    }
+
+    function isValidRecord(data) {
+      let allowed = ['kidId', 'classId', 'name', 'emoji', 'photo', 'title', 'ai', 'date', 'note', 'created'];
+      return hasOnlyAllowedFields(allowed) &&
+             hasRequiredFields(allowed) &&
+             validString(data.kidId, 1, 128) &&
+             validString(data.classId, 1, 128) &&
+             validString(data.name, 0, 100) &&
+             validString(data.emoji, 0, 20) &&
+             validString(data.photo, 0, 500000) &&
+             validString(data.title, 1, 150) &&
+             validString(data.ai, 0, 100) &&
+             validString(data.date, 1, 20) &&
+             validString(data.note, 0, 5000) &&
+             isValidDateString(data.created);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Classes: public read for Kid app; teachers create/manage their own classes
+    match /classes/{classId} {
+      allow read: if true;
+      allow create: if isAuthenticated() &&
+                       isValidClass(request.resource.data) &&
+                       request.resource.data.ownerUid == request.auth.uid;
+      allow update: if isAuthenticated() &&
+                       resource.data.ownerUid == request.auth.uid &&
+                       isValidClass(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['owner', 'ownerUid', 'createdAt']);
+      allow delete: if isAuthenticated() &&
+                       resource.data.ownerUid == request.auth.uid;
+    }
+
+    // Kids: public read for Kid app; only owning class teacher can create/update/delete
+    match /kids/{kidId} {
+      allow read: if true;
+      allow create: if isClassOwner(request.resource.data.classId) &&
+                       isValidKid(request.resource.data);
+      allow update: if isClassOwner(resource.data.classId) &&
+                       isClassOwner(request.resource.data.classId) &&
+                       isValidKid(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isClassOwner(resource.data.classId);
+    }
+
+    // Records: public read for Kid/Teacher apps; unauthenticated Kid app can create
+    // for an existing kid in the matching class; only class owner can update/delete
+    match /records/{recordId} {
+      allow read: if true;
+      allow create: if isValidRecord(request.resource.data) &&
+                       exists(/databases/$(database)/documents/kids/$(request.resource.data.kidId)) &&
+                       get(/databases/$(database)/documents/kids/$(request.resource.data.kidId)).data.classId == request.resource.data.classId;
+      allow update: if isClassOwner(resource.data.classId) &&
+                       isClassOwner(request.resource.data.classId) &&
+                       isValidRecord(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['kidId', 'classId', 'created']);
+      allow delete: if isClassOwner(resource.data.classId);
+    }
+
+    // Default deny all other collections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

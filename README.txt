@@ -1,8 +1,9 @@
-꼬물탐험대 (시연용 프로토타입)
+꼬물탐험대
 
-1. 압축을 풀고 index.html을 브라우저로 엽니다.
-2. 아이 앱 / 선생님 웹앱 중 선택합니다. (선생님 로그인: 이메일 형식 + 비밀번호 6자 이상, demo@kkomul.kr 로 시연 데이터 확인)
-3. 데이터는 브라우저 localStorage에만 저장됩니다.
+1. Firebase 콘솔(https://console.firebase.google.com/)에서 새 프로젝트를 생성합니다.
+2. Authentication에서 [이메일/비밀번호] 및 [Google] 로그인 제공업체를 활성화합니다.
+3. Firestore Database를 생성합니다.
+4. 프로젝트 설정에서 웹 앱을 추가하고 발급된 firebaseConfig 값을 firebase-config.js에 입력합니다.
+5. ES 모듈 및 Google 로그인은 file:// 에서 동작하지 않으므로 로컬 서버(예: localhost) 또는 HTTPS 환경에서 실행하세요.
 
-※ Firebase, Gemini, Google Drive는 아직 연결되지 않았습니다. AI 후보는 시연용 예시입니다.
-※ 음성 입력은 Chrome/Safari의 음성 인식을 사용하며, 파일을 직접 열 때 마이크가 막히면 https 또는 localhost로 실행하세요.
+※ 음성 입력은 Chrome/Safari의 음성 인식을 사용하며, https 또는 localhost 환경에서 마이크 권한을 허용해야 합니다.
